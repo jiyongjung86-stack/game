@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>지뢰찾기</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --bg: #1e2229;
+  --panel: #2b303b;
+  --cell: #3a4150;
+  --cell-hover: #454d5f;
+  --cell-revealed: #1a1d23;
+  --border: #11141a;
+  --accent: #4fd1c5;
+  --danger: #ff5c5c;
+  --text: #e8ecf1;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at top, #262b35, #14161b 70%);
+  font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+  color: var(--text);
+}
+
+.game {
+  background: var(--panel);
+  max-width: 96vw;
+  padding: 20px;
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  user-select: none;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 1.5rem;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.difficulty {
+  display: flex;
+  gap: 6px;
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.diff-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: background 0.15s;
+}
+
+.diff-btn:hover {
+  background: var(--cell-hover);
+}
+
+.diff-btn.active {
+  background: var(--accent);
+  color: #0d1117;
+  font-weight: 600;
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-bottom: 14px;
+}
+
+.counter {
+  font-family: "Consolas", monospace;
+  font-size: 1.4rem;
+  font-weight: bold;
+  color: var(--danger);
+  background: #000;
+  padding: 4px 10px;
+  border-radius: 6px;
+  min-width: 3.2ch;
+  letter-spacing: 2px;
+}
+
+#reset-btn {
+  font-size: 1.4rem;
+  background: var(--cell);
+  border: none;
+  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  transition: transform 0.1s, background 0.15s;
+}
+
+#reset-btn:hover {
+  background: var(--cell-hover);
+}
+
+#reset-btn:active {
+  transform: scale(0.92);
+}
+
+.board {
+  display: grid;
+  gap: 3px;
+  justify-content: center;
+  background: var(--border);
+  padding: 6px;
+  border-radius: 10px;
+  max-width: 100%;
+  overflow: auto;
+}
+
+.cell {
+  width: 30px;
+  height: 30px;
+  background: var(--cell);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.cell:hover:not(.revealed):not(.flagged) {
+  background: var(--cell-hover);
+}
+
+.cell.revealed {
+  background: var(--cell-revealed);
+  cursor: default;
+}
+
+.cell.mine {
+  background: var(--danger);
+}
+
+.cell.mine.exploded {
+  background: #ffb347;
+}
+
+.cell.flagged {
+  background: var(--cell);
+}
+
+.cell[data-n="1"] { color: #6fb1ff; }
+.cell[data-n="2"] { color: #6fdc8c; }
+.cell[data-n="3"] { color: #ff6f6f; }
+.cell[data-n="4"] { color: #9d8fff; }
+.cell[data-n="5"] { color: #e0a45c; }
+.cell[data-n="6"] { color: #4fd1c5; }
+.cell[data-n="7"] { color: #e8ecf1; }
+.cell[data-n="8"] { color: #b0b6c1; }
+
+.hint {
+  margin: 14px 0 0;
+  font-size: 0.8rem;
+  color: #8a92a3;
+}
+
+.game.won .cell:not(.revealed) {
+  outline: 1px solid var(--accent);
+}
+</style>
+</head>
+<body>
+  <div class="game">
+    <h1>💣 지뢰찾기</h1>
+
+    <div class="toolbar">
+      <div class="difficulty">
+        <button class="diff-btn active" data-level="easy">초급</button>
+        <button class="diff-btn" data-level="medium">중급</button>
+        <button class="diff-btn" data-level="hard">고급</button>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div class="counter" id="mine-count">010</div>
+      <button id="reset-btn" title="새 게임">🙂</button>
+      <div class="counter" id="timer">000</div>
+    </div>
+
+    <div id="board" class="board"></div>
+
+    <p class="hint">좌클릭: 열기 · 우클릭: 깃발 표시</p>
+  </div>
+
+<script>
+const LEVELS = {
+  easy: { rows: 9, cols: 9, mines: 10 },
+  medium: { rows: 16, cols: 16, mines: 40 },
+  hard: { rows: 16, cols: 30, mines: 99 },
+};
+
+const boardEl = document.getElementById('board');
+const mineCountEl = document.getElementById('mine-count');
+const timerEl = document.getElementById('timer');
+const resetBtn = document.getElementById('reset-btn');
+const gameEl = document.querySelector('.game');
+
+let config = LEVELS.easy;
+let grid = [];
+let flagCount = 0;
+let revealedCount = 0;
+let firstClickDone = false;
+let gameOver = false;
+let timerId = null;
+let seconds = 0;
+
+function pad(n) {
+  return String(Math.min(n, 999)).padStart(3, '0');
+}
+
+function neighbors(r, c) {
+  const result = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr >= 0 && nr < config.rows && nc >= 0 && nc < config.cols) {
+        result.push(grid[nr][nc]);
+      }
+    }
+  }
+  return result;
+}
+
+function placeMines(safeR, safeC) {
+  const forbidden = new Set();
+  forbidden.add(safeR * config.cols + safeC);
+  neighbors(safeR, safeC).forEach(cell => forbidden.add(cell.r * config.cols + cell.c));
+
+  const candidates = [];
+  for (let i = 0; i < config.rows * config.cols; i++) {
+    if (!forbidden.has(i)) candidates.push(i);
+  }
+
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+
+  candidates.slice(0, config.mines).forEach(idx => {
+    grid[Math.floor(idx / config.cols)][idx % config.cols].mine = true;
+  });
+
+  for (let r = 0; r < config.rows; r++) {
+    for (let c = 0; c < config.cols; c++) {
+      grid[r][c].count = neighbors(r, c).filter(n => n.mine).length;
+    }
+  }
+}
+
+function startTimer() {
+  timerId = setInterval(() => {
+    seconds++;
+    timerEl.textContent = pad(seconds);
+  }, 1000);
+}
+
+function stopTimer() {
+  clearInterval(timerId);
+  timerId = null;
+}
+
+function render(cell) {
+  const el = cell.el;
+  el.className = 'cell';
+  el.removeAttribute('data-n');
+
+  if (cell.revealed) {
+    el.classList.add('revealed');
+    if (cell.mine) {
+      el.classList.add('mine');
+      if (cell.exploded) el.classList.add('exploded');
+      el.textContent = '💥';
+    } else if (cell.count > 0) {
+      el.dataset.n = cell.count;
+      el.textContent = cell.count;
+    } else {
+      el.textContent = '';
+    }
+  } else if (cell.flagged) {
+    el.classList.add('flagged');
+    el.textContent = '🚩';
+  } else {
+    el.textContent = '';
+  }
+}
+
+function reveal(cell) {
+  if (cell.revealed || cell.flagged) return;
+  cell.revealed = true;
+  revealedCount++;
+
+  if (cell.mine) {
+    cell.exploded = true;
+    render(cell);
+    lose();
+    return;
+  }
+
+  render(cell);
+
+  if (cell.count === 0) {
+    neighbors(cell.r, cell.c).forEach(reveal);
+  }
+}
+
+function chord(cell) {
+  const around = neighbors(cell.r, cell.c);
+  const flagged = around.filter(n => n.flagged).length;
+  if (flagged === cell.count) {
+    around.forEach(n => {
+      if (!n.flagged && !n.revealed) reveal(n);
+    });
+  }
+}
+
+function lose() {
+  gameOver = true;
+  stopTimer();
+  resetBtn.textContent = '😵';
+  grid.flat().forEach(cell => {
+    if (cell.mine && !cell.revealed) {
+      cell.revealed = true;
+      render(cell);
+    } else if (cell.flagged && !cell.mine) {
+      cell.el.textContent = '❌';
+    }
+  });
+}
+
+function checkWin() {
+  const total = config.rows * config.cols;
+  if (revealedCount === total - config.mines) {
+    gameOver = true;
+    stopTimer();
+    resetBtn.textContent = '😎';
+    gameEl.classList.add('won');
+    grid.flat().forEach(cell => {
+      if (cell.mine && !cell.flagged) {
+        cell.flagged = true;
+        render(cell);
+      }
+    });
+    flagCount = config.mines;
+    mineCountEl.textContent = pad(0);
+  }
+}
+
+function onLeftClick(cell) {
+  if (gameOver || cell.flagged) return;
+
+  if (!firstClickDone) {
+    placeMines(cell.r, cell.c);
+    firstClickDone = true;
+    startTimer();
+  }
+
+  if (cell.revealed) {
+    if (cell.count > 0) chord(cell);
+  } else {
+    reveal(cell);
+  }
+
+  if (!gameOver) checkWin();
+}
+
+function onRightClick(cell) {
+  if (gameOver || cell.revealed) return;
+  cell.flagged = !cell.flagged;
+  flagCount += cell.flagged ? 1 : -1;
+  mineCountEl.textContent = pad(Math.max(config.mines - flagCount, 0));
+  render(cell);
+}
+
+function newGame() {
+  stopTimer();
+  grid = [];
+  flagCount = 0;
+  revealedCount = 0;
+  firstClickDone = false;
+  gameOver = false;
+  seconds = 0;
+  timerEl.textContent = '000';
+  mineCountEl.textContent = pad(config.mines);
+  resetBtn.textContent = '🙂';
+  gameEl.classList.remove('won');
+
+  boardEl.innerHTML = '';
+  boardEl.style.gridTemplateColumns = `repeat(${config.cols}, 30px)`;
+
+  for (let r = 0; r < config.rows; r++) {
+    const row = [];
+    for (let c = 0; c < config.cols; c++) {
+      const el = document.createElement('div');
+      el.className = 'cell';
+      const cell = { r, c, mine: false, count: 0, revealed: false, flagged: false, exploded: false, el };
+      el.addEventListener('click', () => onLeftClick(cell));
+      el.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        onRightClick(cell);
+      });
+      boardEl.appendChild(el);
+      row.push(cell);
+    }
+    grid.push(row);
+  }
+}
+
+resetBtn.addEventListener('click', newGame);
+
+document.querySelectorAll('.diff-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelector('.diff-btn.active').classList.remove('active');
+    btn.classList.add('active');
+    config = LEVELS[btn.dataset.level];
+    newGame();
+  });
+});
+
+newGame();
+</script>
+</body>
+</html>
